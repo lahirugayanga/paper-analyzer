@@ -3,8 +3,9 @@ output_dir: null           # null = <PAPERS_DIR>/_analyzed
 recursive: false
 engine:
   name: mineru
-  backend: pipeline        # see docs/mineru-output.md for valid values
+  backend: standard        # MinerU 4 tier: flash | basic | standard | advanced
   device: auto             # auto | cuda | cpu | mps
+  timeout_seconds: 3600
 figures:
   dpi: 300
   padding_pt: 4

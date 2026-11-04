@@ -15,8 +15,9 @@ class _Section(BaseModel):
 
 class EngineConfig(_Section):
     name: str = "mineru"
-    backend: str = "pipeline"
+    backend: Literal["flash", "basic", "standard", "advanced"] = "standard"  # MinerU 4 tiers
     device: Literal["auto", "cuda", "cpu", "mps"] = "auto"
+    timeout_seconds: int = 3600
 
 
 class FiguresConfig(_Section):
