@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 from typer.testing import CliRunner
 
@@ -7,6 +5,11 @@ from paper_analyzer import cli
 from paper_analyzer.pipeline import ProcessResult
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def no_config_in_cwd(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture
@@ -20,7 +23,6 @@ def calls(monkeypatch):
         return ProcessResult(pdf, output_dir, status, seconds=1.0, error_path=error)
 
     monkeypatch.setattr(cli, "process_pdf", fake_process)
-    monkeypatch.setattr("paper_analyzer.config.Path.cwd", lambda: Path("/nonexistent"))
     return seen
 
 

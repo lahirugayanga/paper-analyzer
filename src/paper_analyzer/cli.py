@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -24,6 +25,12 @@ _Analyze = typer.Option(None, "--analyze/--no-analyze", help="Run the LLM analys
 _Config = typer.Option(None, "--config", help="Config file. Default: ./config.yaml if present.")
 
 
+def _configure_logging(level: str) -> None:
+    """Quiet for batch runs, where the progress lines are the output. No variable dumps in tracebacks."""
+    logger.remove()
+    logger.add(sys.stderr, level=level, backtrace=False, diagnose=False)
+
+
 def _fail(message: str) -> typer.Exit:
     typer.secho(f"Error: {message}", fg=typer.colors.RED, err=True)
     return typer.Exit(2)
@@ -35,7 +42,7 @@ def _resolve_papers_dir(path: Path) -> Path:
         raise _fail(f"papers folder does not exist: {resolved}")
     if not resolved.is_dir():
         raise _fail(f"papers folder is not a directory: {resolved}")
-    logger.info("Papers folder: {}", resolved)
+    typer.echo(f"Papers folder: {resolved}")
     return resolved
 
 
@@ -112,6 +119,7 @@ def run(
     config: Optional[Path] = _Config,
 ) -> None:
     """Scan PAPERS_DIR once, process every new PDF, then exit."""
+    _configure_logging("ERROR")
     settings = _settings(config, output_dir=output, recursive=recursive, debug=debug, analyze=analyze)
     papers = _resolve_papers_dir(papers_dir)
     plan = plan_scan(papers, _output_root(settings, papers), settings.recursive)
@@ -141,6 +149,7 @@ def watch(
     """Process existing PDFs in PAPERS_DIR, then keep watching for new ones."""
     from paper_analyzer.watcher import watch_folder
 
+    _configure_logging("INFO")
     settings = _settings(config, output_dir=output, recursive=recursive, debug=debug, analyze=analyze)
     papers = _resolve_papers_dir(papers_dir)
     watch_folder(papers, _output_root(settings, papers), settings)
@@ -155,6 +164,7 @@ def reprocess(
     config: Optional[Path] = _Config,
 ) -> None:
     """Process one PDF again, replacing its previous output."""
+    _configure_logging("ERROR")
     settings = _settings(config, output_dir=output, debug=debug, analyze=analyze)
     pdf = pdf_path.expanduser().resolve()
     if not pdf.is_file():
