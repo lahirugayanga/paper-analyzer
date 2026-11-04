@@ -86,6 +86,12 @@ def test_stable_wait_gives_up_when_the_file_vanishes(tmp_path):
     assert not wait_until_stable(tmp_path / "gone.pdf", 0.1, poll_seconds=0.01)
 
 
+def test_stable_wait_gives_up_on_a_file_that_stays_empty(tmp_path):
+    path = tmp_path / "empty.pdf"
+    path.touch()
+    assert not wait_until_stable(path, 0.01, poll_seconds=0.01, empty_timeout=0.05)
+
+
 def test_jobs_run_one_at_a_time(tmp_path):
     papers = tmp_path
     (papers / "a.pdf").write_bytes(b"a")

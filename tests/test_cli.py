@@ -1,8 +1,11 @@
+import json
+
 import pytest
 from typer.testing import CliRunner
 
 from paper_analyzer import cli
 from paper_analyzer.pipeline import ProcessResult
+from paper_analyzer.utils.hashing import sha256_file
 
 runner = CliRunner()
 
@@ -79,6 +82,23 @@ def test_keyboard_interrupt_exits_130(tmp_path, monkeypatch):
     result = runner.invoke(cli.app, ["run", str(tmp_path)])
     assert result.exit_code == cli.EXIT_INTERRUPTED
     assert "re-run to resume" in result.output
+
+
+def test_force_says_reprocessing_and_runs_finished_pdfs(tmp_path, calls):
+    pdf = tmp_path / "good.pdf"
+    pdf.write_bytes(b"x")
+    out = tmp_path / "_analyzed" / "good"
+    out.mkdir(parents=True)
+    (out / "metadata.json").write_text(json.dumps({"source": str(pdf), "sha256": sha256_file(pdf)}))
+
+    result = runner.invoke(cli.app, ["run", str(tmp_path)])
+    assert "(0 new, 1 already processed, skipping)" in result.output
+    assert calls == []
+
+    result = runner.invoke(cli.app, ["run", str(tmp_path), "--force"])
+    assert "(0 new, 1 already processed, reprocessing)" in result.output
+    assert len(calls) == 1
+    assert calls[0][2] is True
 
 
 def test_reprocess_forces(tmp_path, calls):

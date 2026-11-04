@@ -17,10 +17,20 @@ from paper_analyzer.scanner import DEFAULT_OUTPUT_NAME, assign_output_dir, is_ca
 
 _POLL_SECONDS = 0.5
 _QUEUE_POLL_SECONDS = 1.0
+_EMPTY_FILE_TIMEOUT_SECONDS = 60.0
 
 
-def wait_until_stable(path: Path, stable_seconds: float, poll_seconds: float = _POLL_SECONDS) -> bool:
-    """Block until path's size has held steady for stable_seconds. False if the file disappears."""
+def wait_until_stable(
+    path: Path,
+    stable_seconds: float,
+    poll_seconds: float = _POLL_SECONDS,
+    empty_timeout: float = _EMPTY_FILE_TIMEOUT_SECONDS,
+) -> bool:
+    """Block until path's size has held steady for stable_seconds.
+
+    False if the file disappears, or stays empty for empty_timeout: a copy that never started must
+    not block the queue.
+    """
     last_size = -1
     steady_since = time.monotonic()
     while True:
@@ -32,6 +42,8 @@ def wait_until_stable(path: Path, stable_seconds: float, poll_seconds: float = _
         if size != last_size:
             last_size = size
             steady_since = now
+        elif size == 0 and now - steady_since >= empty_timeout:
+            return False
         elif size > 0 and now - steady_since >= stable_seconds:
             return True
         time.sleep(poll_seconds)
@@ -78,18 +90,15 @@ def drain_queue(
     report: Callable[[ProcessResult], None] = lambda result: None,
 ) -> None:
     """Process everything queued, one at a time (GPU memory)."""
-    taken: set[str] = set()
     while True:
         try:
             pdf = jobs.get_nowait()
         except queue.Empty:
             return
         if not wait_until_stable(pdf, settings.watch.stable_seconds):
-            logger.warning("{} disappeared before it could be processed", pdf)
+            logger.warning("{} disappeared or stayed empty; not processing it", pdf)
             continue
-        output_dir = assign_output_dir(pdf, papers_dir, output_root, taken)
-        taken.discard(str(output_dir).casefold())  # the same PDF replaced later must map to the same folder
-        report(process(pdf, output_dir, settings))
+        report(process(pdf, assign_output_dir(pdf, papers_dir, output_root, set()), settings))
 
 
 def _report(result: ProcessResult) -> None:

@@ -6,22 +6,22 @@ readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = { text = "AGPL-3.0-only" }
 dependencies = [
-    "mineru>=4,<5",
-    "pymupdf",
-    "opencv-python-headless",
-    "imagehash",
-    "pillow",
-    "numpy",
-    "watchdog",
-    "typer",
-    "pydantic>=2",
-    "pyyaml",
-    "loguru",
+    "mineru==4.1.7",
+    "pymupdf==2.1",
+    "opencv-python-headless==5.0.0.93",
+    "imagehash==4.3.2",
+    "pillow==12.3.0",
+    "numpy==2.5.4",
+    "watchdog==7.0.0",
+    "typer==0.27.3",
+    "pydantic==2.14.2",
+    "pyyaml==6.0.3",
+    "loguru==0.7.3",
 ]
 
 [project.optional-dependencies]
-analysis = ["anthropic"]
-dev = ["pytest"]
+analysis = ["anthropic==2.4.0"]
+dev = ["pytest==9.2.0"]
 
 [project.scripts]
 paper-analyzer = "paper_analyzer.cli:app"

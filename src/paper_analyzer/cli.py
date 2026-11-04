@@ -123,7 +123,8 @@ def run(
     settings = _settings(config, output_dir=output, recursive=recursive, debug=debug, analyze=analyze)
     papers = _resolve_papers_dir(papers_dir)
     plan = plan_scan(papers, _output_root(settings, papers), settings.recursive)
-    typer.echo(f"Found {len(plan.jobs)} PDFs ({len(plan.new)} new, {len(plan.done)} already processed, skipping)")
+    action = "reprocessing" if force else "skipping"
+    typer.echo(f"Found {len(plan.jobs)} PDFs ({len(plan.new)} new, {len(plan.done)} already processed, {action})")
 
     jobs = plan.jobs if force else plan.new
     results: list[ProcessResult] = []
