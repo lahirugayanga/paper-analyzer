@@ -1,0 +1,23 @@
+# papers folder comes from the CLI argument, not config
+output_dir: null           # null = <PAPERS_DIR>/_analyzed
+recursive: false
+engine:
+  name: mineru
+  backend: pipeline        # see docs/mineru-output.md for valid values
+  device: auto             # auto | cuda | cpu | mps
+figures:
+  dpi: 300
+  padding_pt: 4
+  min_area_pt2: 2500
+  repeat_hash_pages: 3
+  split_panels: true
+  export_svg: false
+equations:
+  crop_display: true
+  check_latex: true
+watch:
+  stable_seconds: 3
+analysis:
+  enabled: false
+  model: claude-sonnet-5-5
+debug: false
