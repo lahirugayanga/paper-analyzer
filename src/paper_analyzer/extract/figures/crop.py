@@ -24,3 +24,8 @@ def render(page: pymupdf.Page, bbox: BBox, dpi: int, padding: float = 0.0) -> Im
 def crop_png(page: pymupdf.Page, bbox: BBox, path: Path, dpi: int, padding: float) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     page.get_pixmap(clip=padded_rect(page, bbox, padding), dpi=dpi, alpha=False).save(path)
+
+
+def page_png(page: pymupdf.Page, path: Path, dpi: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    page.get_pixmap(dpi=dpi, alpha=False).save(path)

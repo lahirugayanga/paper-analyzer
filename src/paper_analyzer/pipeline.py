@@ -25,10 +25,18 @@ from paper_analyzer.extract.equations import check_latex, collect_equations
 from paper_analyzer.extract.figures import captions as captions_module
 from paper_analyzer.extract.figures import filters, locate, panels
 from paper_analyzer.extract.figures.captions import TextBox
-from paper_analyzer.extract.figures.crop import crop_png, render
+from paper_analyzer.extract.figures.crop import crop_png, page_png, render
 from paper_analyzer.extract.figures.locate import FigureCandidate
 from paper_analyzer.extract.figures.vector import export_vector
-from paper_analyzer.extract.markdown import INSIDE_FRACTION, MarkdownInputs, fraction_inside, normalize, rewrite_markdown
+from paper_analyzer.extract.markdown import (
+    INSIDE_FRACTION,
+    MarkdownInputs,
+    add_page_markers,
+    fraction_inside,
+    normalize,
+    page_image_path,
+    rewrite_markdown,
+)
 from paper_analyzer.extract.tables import extract_tables
 from paper_analyzer.models import Caption, Document, Figure, Panel, QAIssue, Table
 from paper_analyzer.qa import checks
@@ -339,6 +347,11 @@ def _run(pdf: Path, out_dir: Path, name: str, sha256: str, settings: Settings) -
             check_latex(equations)
         lap("equations")
 
+        if settings.pages.save_images:
+            for number, page in enumerate(doc):
+                page_png(page, out_dir / page_image_path(number), settings.pages.dpi)
+            lap("page_images")
+
         remove_texts = figure_output.remove_texts + _text_inside_figures(blocks, figures, issues)
         markdown, unplaced = rewrite_markdown(
             raw.markdown,
@@ -352,6 +365,8 @@ def _run(pdf: Path, out_dir: Path, name: str, sha256: str, settings: Settings) -
         )
         for figure_id in unplaced:
             issues.append(QAIssue(severity="info", code="FIGURE_NOT_PLACED", message="No position in the text; listed at the end of the Markdown", ref=figure_id))
+        if settings.pages.save_images:
+            markdown = add_page_markers(markdown, blocks, figures)
         markdown_path = f"{name}.md"
         (out_dir / markdown_path).write_text(markdown, encoding="utf-8")
         lap("markdown")

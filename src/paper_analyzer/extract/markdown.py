@@ -5,10 +5,13 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
+from paper_analyzer.engines.base import RawBlock
 from paper_analyzer.models import BBox, Figure
 
 _IMAGE_RE = re.compile(r"^!\[[^\]]*\]\(([^)\s]+)\)$")
+_LINK_TARGET_RE = re.compile(r"\]\([^)]*\)")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _NON_ALNUM_RE = re.compile(r"[\W_]+", re.UNICODE)
 _PLACEMENT_HEADING = "## Figures not placed in the text"
@@ -103,3 +106,46 @@ def rewrite_markdown(markdown: str, inputs: MarkdownInputs, raw_prefix: str = "e
         out.append(_PLACEMENT_HEADING)
         out.extend(_figure_block(figures[figure_id]) for figure_id in unplaced)
     return "\n\n".join(out) + "\n", unplaced
+
+
+def page_image_path(page: int) -> str:
+    return f"page_images/page_{page:03d}.png"
+
+
+def _page_marker(page: int) -> str:
+    return f"<!-- page image: {page_image_path(page)} -->"
+
+
+def add_page_markers(markdown: str, blocks: Sequence[RawBlock], figures: Sequence[Figure]) -> str:
+    """Name the page image wherever the page changes, so inline equations (no bbox) can be checked against their page.
+
+    Paragraphs are aligned with the engine's blocks in reading order. One with no match stays on the current page, so a
+    paragraph continuing from the previous page is marked with the page it starts on.
+    """
+    anchors: list[tuple[str, int]] = []
+    for block in blocks:
+        for text in (block.text, block.latex, block.markdown, *(caption.text for caption in block.captions)):
+            key = normalize(_LINK_TARGET_RE.sub("]", text or ""))
+            if len(key) >= _MIN_MATCH_CHARS:
+                anchors.append((key, block.page))
+
+    paragraphs = split_paragraphs(markdown)
+    keys = [normalize(_LINK_TARGET_RE.sub("]", paragraph)) for paragraph in paragraphs]
+    matcher = SequenceMatcher(None, keys, [key for key, _ in anchors], autojunk=False)
+    pages = {
+        paragraph_index + offset: anchors[anchor_index + offset][1]
+        for paragraph_index, anchor_index, size in matcher.get_matching_blocks()
+        for offset in range(size)
+    }
+    figure_pages = {figure.image_path: figure.bbox.page for figure in figures}
+
+    current = 0
+    out = [_page_marker(current)]
+    for index, paragraph in enumerate(paragraphs):
+        image = _IMAGE_RE.match(paragraph)
+        page = figure_pages.get(image.group(1)) if image else pages.get(index)
+        if page is not None and page != current:
+            out.append(_page_marker(page))
+            current = page
+        out.append(paragraph)
+    return "\n\n".join(out) + "\n"

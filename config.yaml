@@ -16,6 +16,9 @@ figures:
 equations:
   crop_display: true
   check_latex: true
+pages:
+  save_images: true        # clean page PNGs in page_images/, linked from the Markdown
+  dpi: 200
 watch:
   stable_seconds: 3
 analysis:

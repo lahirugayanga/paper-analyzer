@@ -34,6 +34,11 @@ class EquationsConfig(_Section):
     check_latex: bool = True
 
 
+class PagesConfig(_Section):
+    save_images: bool = True
+    dpi: int = 200
+
+
 class WatchConfig(_Section):
     stable_seconds: float = 3
 
@@ -49,6 +54,7 @@ class Settings(_Section):
     engine: EngineConfig = EngineConfig()
     figures: FiguresConfig = FiguresConfig()
     equations: EquationsConfig = EquationsConfig()
+    pages: PagesConfig = PagesConfig()
     watch: WatchConfig = WatchConfig()
     analysis: AnalysisConfig = AnalysisConfig()
     debug: bool = False

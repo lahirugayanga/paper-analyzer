@@ -4,9 +4,10 @@ import json
 
 import pymupdf
 import pytest
+from PIL import Image
 
 from paper_analyzer import pipeline
-from paper_analyzer.config import Settings
+from paper_analyzer.config import PagesConfig, Settings
 from paper_analyzer.engines.base import Engine, EngineError, RawBlock, RawCaption, RawResult
 from paper_analyzer.models import BBox
 
@@ -95,6 +96,7 @@ def test_writes_the_documented_layout(run):
         "tables/tables.json",
         "equations/eq_0002.png",
         "equations/equations.json",
+        "page_images/page_000.png",
         "engine_raw/mineru.log",
     ):
         assert (out / path).is_file(), path
@@ -119,6 +121,27 @@ def test_writes_the_documented_layout(run):
 def test_debug_renders_overlays(run):
     result = run(FakeEngine(), settings=Settings(debug=True))
     assert (result.output_dir / "pages" / "page_000.png").is_file()
+
+
+def test_saves_clean_page_images_and_links_them(run):
+    result = run(FakeEngine())
+    out = result.output_dir
+    with Image.open(out / "page_images" / "page_000.png") as image:
+        assert image.size == (1700, 2200)  # 612 x 792 pt at 200 dpi
+    assert (out / "paper.md").read_text().startswith("<!-- page image: page_images/page_000.png -->\n\n# T")
+    assert not (out / "pages").exists()  # the annotated renders stay separate
+
+
+def test_page_images_follow_the_configured_dpi(run):
+    result = run(FakeEngine(), settings=Settings(pages=PagesConfig(dpi=100)))
+    with Image.open(result.output_dir / "page_images" / "page_000.png") as image:
+        assert image.size == (850, 1100)
+
+
+def test_page_images_can_be_turned_off(run):
+    result = run(FakeEngine(), settings=Settings(pages=PagesConfig(save_images=False)))
+    assert not (result.output_dir / "page_images").exists()
+    assert "page image" not in (result.output_dir / "paper.md").read_text()
 
 
 def test_engine_failure_writes_error_json_and_leaves_no_partial_folder(run, tmp_path):

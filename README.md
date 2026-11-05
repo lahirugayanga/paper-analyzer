@@ -7,6 +7,7 @@ paper:
 - every display equation as LaTeX **and** a PNG crop, so each transcription can be checked;
 - every figure as a 300-dpi PNG, plus a vector PDF crop when the figure is vector;
 - figures and tables linked to their captions;
+- every page as a clean 200-dpi PNG, linked from the Markdown, as the reference when extracted text looks wrong;
 - a QA report that flags anything suspicious instead of silently fixing it.
 
 ## Setup
@@ -100,12 +101,18 @@ decline is retried by the API on a fallback model.
 ├── equations/
 │   ├── eq_0001.png      # display equations only
 │   └── equations.json   # inline and display
-├── pages/               # only with --debug
+├── page_images/
+│   └── page_000.png     # clean render of each page, 200 dpi; numbered like bbox pages
+├── pages/               # only with --debug: lower-resolution renders with boxes drawn on them
 └── engine_raw/          # MinerU's untouched output and log
 ```
 
 Bboxes are in PDF points, origin top-left, as the page is displayed; pages are 0-indexed. Models are in
 [models.py](src/paper_analyzer/models.py).
+
+The Markdown has a comment wherever the page changes, such as `<!-- page image: page_images/page_003.png -->`, so a
+reader or an LLM agent can open the source page when something looks off. This is how to check an inline equation, which
+has no crop. Set `pages.save_images: false` to leave out the images and the comments.
 
 ### QA codes
 
@@ -127,7 +134,9 @@ pytest -m slow                        # full pipeline on every fixture; about 30
 
 - **A failed equation check does not mean a wrong equation, and a passed one does not mean a right one.** It tests that
   the LaTeX compiles. Compare against the crop when it matters.
-- **Inline equations have no crop or page position**, because MinerU reports no bbox for them.
+- **Inline equations have no crop or exact position**, because MinerU reports no bbox for them. Use the page image.
+- **Page comments are placed per paragraph.** A paragraph that crosses a page break is marked with the page it starts
+  on, so also check the next page for text near the end of a paragraph.
 - **Panels split only when the count matches the caption's `(a)(b)...` letters**, so tightly packed figures stay whole
   (`PANELS_NOT_SPLIT`). Nature-style `a, b` captions are not split. Letters follow the page's own labels where those are
   text, otherwise reading order (`PANEL_ORDER_ASSUMED`).
