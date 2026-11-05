@@ -9,3 +9,6 @@ _analyzed/
 output/
 # Fixture PDFs are fetched by scripts/fetch_fixtures.py (arXiv's default licence does not allow redistribution).
 tests/fixtures/*.pdf
+# Only the folder is tracked. Users' papers stay local, for the same licence reason.
+/Papers/*
+!/Papers/.gitkeep

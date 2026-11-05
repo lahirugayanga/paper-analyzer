@@ -39,10 +39,17 @@ with everything on the CPU. The rest of the batch stays on the route that worked
 
 ## Usage
 
-```bash
-paper-analyzer run   "D:/Research/Papers"      # scan once, process everything new, exit
-paper-analyzer watch "D:/Research/Papers"      # process what is there, then keep watching
-```
+1. Put your PDFs in the [Papers](Papers) folder. Git ignores its contents, so they are not committed.
+2. From the repository root, with your environment active, run:
+
+   ```bash
+   paper-analyzer run Papers      # scan once, process everything new, exit
+   ```
+
+3. Find the results in `Papers/_analyzed/<pdf_name>/`.
+
+To process new PDFs as you add them, use `paper-analyzer watch Papers`, which processes what is there and then keeps
+watching. Either command also takes any other folder, such as `paper-analyzer run "D:/Research/Papers"`.
 
 ```text
 paper-analyzer run   PAPERS_DIR [--output DIR] [--recursive] [--force] [--debug] [--analyze] [--config FILE]
