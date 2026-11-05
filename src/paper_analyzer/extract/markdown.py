@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 
 from paper_analyzer.engines.base import RawBlock
 from paper_analyzer.models import BBox, Figure
+from paper_analyzer.utils.naming import page_image_path
 
 _IMAGE_RE = re.compile(r"^!\[[^\]]*\]\(([^)\s]+)\)$")
 _LINK_TARGET_RE = re.compile(r"\]\([^)]*\)")
@@ -106,10 +107,6 @@ def rewrite_markdown(markdown: str, inputs: MarkdownInputs, raw_prefix: str = "e
         out.append(_PLACEMENT_HEADING)
         out.extend(_figure_block(figures[figure_id]) for figure_id in unplaced)
     return "\n\n".join(out) + "\n", unplaced
-
-
-def page_image_path(page: int) -> str:
-    return f"page_images/page_{page:03d}.png"
 
 
 def _page_marker(page: int) -> str:

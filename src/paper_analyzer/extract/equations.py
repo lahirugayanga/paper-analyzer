@@ -43,12 +43,12 @@ def collect_equations(
                 image_path = f"{prefix}/{equation_id}.png"
                 crop_png(doc[block.page], block.bbox, out_dir / image_path, _CROP_DPI, _CROP_PADDING_PT)
             equations.append(
-                Equation(id=equation_id, bbox=block.bbox, latex=block.latex, display=True, image_path=image_path, compiles=None)
+                Equation(id=equation_id, bbox=block.bbox, latex=block.latex, display=True, page=block.page, image_path=image_path, compiles=None)
             )
         else:
             for latex in block.inline_latex:
                 equation_id = item_id("eq", len(equations) + 1)
-                equations.append(Equation(id=equation_id, bbox=None, latex=latex, display=False, image_path=None, compiles=None))
+                equations.append(Equation(id=equation_id, bbox=None, latex=latex, display=False, page=block.page, image_path=None, compiles=None))
     return equations
 
 

@@ -41,3 +41,8 @@ def with_hash_suffix(name: str, key: str) -> str:
 def item_id(prefix: str, index: int) -> str:
     """item_id("fig", 1) -> "fig_0001"."""
     return f"{prefix}_{index:04d}"
+
+
+def page_image_path(page: int) -> str:
+    """page_image_path(4) -> "page_images/page_004.png". Pages are 0-indexed, like bboxes."""
+    return f"page_images/page_{page:03d}.png"

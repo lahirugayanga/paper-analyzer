@@ -89,7 +89,7 @@ def test_multi_panel_figures_are_merged_and_linked(outputs):
 def test_markdown_has_one_image_per_figure(outputs):
     out = outputs["multi_panel"].output_dir
     markdown = (out / "multi_panel.md").read_text()
-    assert "images/page_" not in markdown
+    assert "images/page_" not in markdown.replace("page_images/page_", "")  # no engine image links are left
     assert markdown.count("figures/fig_0002.png") == 1
     assert "![Figure 2](figures/fig_0002.png)\n\nFIG. 2:" in markdown
 

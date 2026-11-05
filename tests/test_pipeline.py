@@ -144,6 +144,41 @@ def test_page_images_can_be_turned_off(run):
     assert "page image" not in (result.output_dir / "paper.md").read_text()
 
 
+def two_page_pdf(path):
+    doc = pymupdf.open()
+    doc.new_page(width=612, height=792)
+    doc.new_page(width=612, height=792).insert_text((50, 50), "This page has words")
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def misread_engine():
+    box = BBox(page=1, x0=50, y0=100, x1=500, y1=150)
+    block = RawBlock(type="text", page=1, bbox=box, text="Value $N$ here.", inline_latex=[r"\mathrm{TXG}"])
+    return FakeEngine(blocks=[block], markdown="# T\n\nValue $N$ here.\n")
+
+
+def test_qa_issues_and_equations_point_at_their_pages(run, tmp_path):
+    result = run(misread_engine(), pdf=two_page_pdf(tmp_path / "paper.pdf"))
+    equation = result.document.equations[0]
+    assert equation.page == 1
+    issue = next(item for item in result.document.qa if item.code == "EQUATION_UNKNOWN_SYMBOL")
+    assert issue.ref == equation.id
+    assert issue.page_image == "page_images/page_001.png"
+    saved = json.loads((result.output_dir / "qa_report.json").read_text())
+    linked = [item["page_image"] for item in saved if item["page_image"]]
+    assert "page_images/page_001.png" in linked
+    assert all((result.output_dir / path).is_file() for path in linked)
+
+
+def test_qa_names_no_page_image_when_images_are_off(run, tmp_path):
+    settings = Settings(pages=PagesConfig(save_images=False))
+    result = run(misread_engine(), settings=settings, pdf=two_page_pdf(tmp_path / "paper.pdf"))
+    assert any(item.code == "EQUATION_UNKNOWN_SYMBOL" for item in result.document.qa)
+    assert all(item.page_image is None for item in result.document.qa)
+
+
 def test_engine_failure_writes_error_json_and_leaves_no_partial_folder(run, tmp_path):
     result = run(FakeEngine(error=EngineError("model exploded")))
     assert result.status == "failed"

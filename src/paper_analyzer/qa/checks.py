@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+import unicodedata
+from collections.abc import Mapping, Sequence
 
 from paper_analyzer.models import BBox, Caption, Equation, Figure, QAIssue, Table
 from paper_analyzer.utils.coords import is_inside_page
+from paper_analyzer.utils.naming import page_image_path
 
 _ROMAN = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
 _REFERENCE_RE = re.compile(
@@ -16,6 +18,15 @@ _REFERENCE_RE = re.compile(
 _NUMBER_IN_LIST_RE = re.compile(r"[A-Z]?\d+")
 _RANGE_RE = re.compile(r"([A-Z]?)(\d+)[a-z]?\s*(?:-|–|—|to)\s*\1(\d+)")
 _MAX_RANGE = 100
+_NAMED_MATH_RE = re.compile(r"\\(?:mathrm|text|operatorname)\s*\{([^{}]*)\}")
+_LATEX_COMMAND_RE = re.compile(r"\\[A-Za-z]+")
+_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+_LINE_BREAK_HYPHEN_RE = re.compile(r"-\s*\n\s*")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]")
+# Some PDF text layers cut math letters from U+1D4xx to U+D4xx, which are Hangul syllables. Real Korean uses the
+# lower syllables too, so text with only these ones is treated as garbled.
+_CUT_MATH_RE = re.compile(r"[\ud400-\ud7a3]")
+_LOWER_HANGUL_RE = re.compile(r"[\uac00-\ud3ff]")
 
 
 def parse_number(number: str) -> tuple[str, int, str] | None:
@@ -37,27 +48,29 @@ def parse_number(number: str) -> tuple[str, int, str] | None:
 def numbering_issues(captions: Sequence[Caption | None], prefix: str, name: str) -> list[QAIssue]:
     """Gaps, duplicates and out-of-order numbers, for captions in document order."""
     issues: list[QAIssue] = []
-    series: dict[str, list[tuple[int, str]]] = {}
+    series: dict[str, list[tuple[int, str, str | None]]] = {}
     for caption in captions:
         if caption is None or caption.number is None:
             continue
         parsed = parse_number(caption.number)
         if parsed is not None:
-            series.setdefault(parsed[0], []).append((parsed[1], parsed[2]))
+            page_image = page_image_path(caption.bbox.page) if caption.bbox else None
+            series.setdefault(parsed[0], []).append((parsed[1], parsed[2], page_image))
 
     for letter, entries in series.items():
-        values = [value for value, _ in entries]
+        values = [value for value, _, _ in entries]
         seen: set[tuple[int, str]] = set()
-        for entry in entries:
-            if entry in seen:
+        for value, suffix, page_image in entries:
+            if (value, suffix) in seen:
                 issues.append(
                     QAIssue(
                         severity="warning",
                         code=f"{prefix}_NUMBER_DUPLICATE",
-                        message=f"{name} {letter}{entry[0]}{entry[1]} appears more than once",
+                        message=f"{name} {letter}{value}{suffix} appears more than once",
+                        page_image=page_image,
                     )
                 )
-            seen.add(entry)
+            seen.add((value, suffix))
         missing = sorted(set(range(1, max(values) + 1)) - set(values))
         if missing:
             listed = ", ".join(f"{letter}{value}" for value in missing)
@@ -152,6 +165,7 @@ def caption_issues(figures: Sequence[Figure], tables: Sequence[Table], orphans: 
                 severity="warning",
                 code="CAPTION_WITHOUT_ITEM",
                 message=f"No {caption.label} found for caption: {caption.text[:80]}",
+                page_image=page_image_path(caption.bbox.page) if caption.bbox else None,
             )
         )
     return issues
@@ -170,6 +184,72 @@ def equation_issues(equations: Sequence[Equation]) -> list[QAIssue]:
     ]
 
 
+def text_words(text: str) -> set[str]:
+    """Words in a page's text layer, with and without line-break hyphens."""
+    normalized = unicodedata.normalize("NFKC", text)
+    return set(_WORD_RE.findall(normalized)) | set(_WORD_RE.findall(_LINE_BREAK_HYPHEN_RE.sub("", normalized)))
+
+
+def _is_on_page(word: str, words: set[str]) -> bool:
+    """Text layers often glue a subscript to its one-letter symbol: U_invert reads "Uinvert".
+
+    Two-letter words need an exact match, or the misread "og" would pass on any page containing "log".
+    """
+    if word in words:
+        return True
+    return len(word) >= 3 and any(len(other) == len(word) + 1 and other.endswith(word) for other in words)
+
+
+def equation_symbol_issues(equations: Sequence[Equation], page_words: Mapping[int, set[str]]) -> list[QAIssue]:
+    """Named math text, like \\mathrm{TXG}, that is not on its page: the engine may have misread it.
+
+    page_words leaves out pages with no usable text layer. This cannot see a wrong index or a missing superscript.
+    """
+    issues = []
+    for equation in equations:
+        words = page_words.get(equation.page) if equation.page is not None else None
+        if not words:
+            continue
+        named = {word for name in _NAMED_MATH_RE.findall(equation.latex) for word in _WORD_RE.findall(_LATEX_COMMAND_RE.sub("", name))}
+        unknown = sorted(word for word in named if not _is_on_page(word, words))
+        if unknown:
+            issues.append(
+                QAIssue(
+                    severity="warning",
+                    code="EQUATION_UNKNOWN_SYMBOL",
+                    message=f"{', '.join(unknown)} not found in the page's text: {equation.latex[:80]}",
+                    ref=equation.id,
+                )
+            )
+    return issues
+
+
+def is_garbled(text: str) -> bool:
+    if _CONTROL_CHARS_RE.search(text):
+        return True
+    return bool(_CUT_MATH_RE.search(text)) and not _LOWER_HANGUL_RE.search(text)
+
+
+def garbled_text_issues(items: Sequence[tuple[str, int, str | None]]) -> list[QAIssue]:
+    """Flag extracted text with broken characters. Items are (text, page, ref); repeated texts are reported once."""
+    issues = []
+    seen: set[str] = set()
+    for text, page, ref in items:
+        if text in seen or not is_garbled(text):
+            continue
+        seen.add(text)
+        issues.append(
+            QAIssue(
+                severity="warning",
+                code="TEXT_GARBLED",
+                message=f"Broken characters in the extracted text: {text[:60]}",
+                ref=ref,
+                page_image=page_image_path(page),
+            )
+        )
+    return issues
+
+
 def missed_figure_issues(pages_with_graphics: Sequence[int], figures: Sequence[Figure]) -> list[QAIssue]:
     with_figures = {figure.bbox.page for figure in figures}
     return [
@@ -177,6 +257,7 @@ def missed_figure_issues(pages_with_graphics: Sequence[int], figures: Sequence[F
             severity="warning",
             code="POSSIBLE_MISSED_FIGURE",
             message=f"Page {page + 1} has images or drawings but no figure was detected",
+            page_image=page_image_path(page),
         )
         for page in pages_with_graphics
         if page not in with_figures
@@ -202,6 +283,7 @@ def bbox_issues(boxes: Sequence[tuple[str, BBox]], page_sizes: Sequence[tuple[fl
                     code="BBOX_OUT_OF_PAGE",
                     message=f"Box ({bbox.x0:.0f}, {bbox.y0:.0f}, {bbox.x1:.0f}, {bbox.y1:.0f}) is outside page {bbox.page + 1} ({width:.0f} x {height:.0f})",
                     ref=ref,
+                    page_image=page_image_path(bbox.page),
                 )
             )
     return issues

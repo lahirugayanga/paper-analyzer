@@ -114,12 +114,21 @@ The Markdown has a comment wherever the page changes, such as `<!-- page image: 
 reader or an LLM agent can open the source page when something looks off. This is how to check an inline equation, which
 has no crop. Set `pages.save_images: false` to leave out the images and the comments.
 
+### QA report
+
+Each issue has a `severity`, `code`, `message` and, where it applies, a `ref` (figure, table or equation id) and a
+`page_image` (the page to check it against). Page numbers written inside messages start at 1, for people; use
+`page_image` in code. It is `null` when an issue has no single page, or when `pages.save_images` is off.
+
+`EQUATION_UNKNOWN_SYMBOL` flags named math text, like `\mathrm{TXG}`, that is not in the page's PDF text. It is skipped on
+scanned pages.
+
 ### QA codes
 
 | Severity | Codes |
 |---|---|
 | error | `BBOX_OUT_OF_PAGE`, `BBOX_BAD_PAGE` |
-| warning | `CAPTION_MISSING`, `CAPTION_WITHOUT_ITEM`, `CAPTION_LABEL_MISMATCH`, `CAPTION_LINKED_BY_ORDER`, `FIG_NUMBER_GAP`, `FIG_NUMBER_DUPLICATE`, `FIG_NUMBER_ORDER`, `TABLE_NUMBER_GAP`, `TABLE_NUMBER_DUPLICATE`, `TABLE_NUMBER_ORDER`, `EQUATION_DOES_NOT_COMPILE`, `POSSIBLE_MISSED_FIGURE`, `ANALYSIS_FAILED` |
+| warning | `EQUATION_UNKNOWN_SYMBOL`, `TEXT_GARBLED`, `CAPTION_MISSING`, `CAPTION_WITHOUT_ITEM`, `CAPTION_LABEL_MISMATCH`, `CAPTION_LINKED_BY_ORDER`, `FIG_NUMBER_GAP`, `FIG_NUMBER_DUPLICATE`, `FIG_NUMBER_ORDER`, `TABLE_NUMBER_GAP`, `TABLE_NUMBER_DUPLICATE`, `TABLE_NUMBER_ORDER`, `EQUATION_DOES_NOT_COMPILE`, `POSSIBLE_MISSED_FIGURE`, `ANALYSIS_FAILED` |
 | info | `CAPTION_FROM_REGEX`, `CAPTION_UNNUMBERED`, `CAPTION_NOT_REFERENCED`, `FIGURE_FROM_FALLBACK`, `FIGURE_NOT_PLACED`, `FIGURE_FILTERED`, `FIGURE_KIND_UNKNOWN`, `PANELS_NOT_SPLIT`, `PANEL_ORDER_ASSUMED`, `TEXT_INSIDE_FIGURE`, `ENGINE_NOTE`, `ANALYSIS_SKIPPED` |
 
 ## Tests
@@ -134,7 +143,10 @@ pytest -m slow                        # full pipeline on every fixture; about 30
 
 - **A failed equation check does not mean a wrong equation, and a passed one does not mean a right one.** It tests that
   the LaTeX compiles. Compare against the crop when it matters.
-- **Inline equations have no crop or exact position**, because MinerU reports no bbox for them. Use the page image.
+- **Inline equations have no crop or exact position**, because MinerU reports no bbox for them. `equations.json` gives
+  their `page`; use the page image.
+- **`EQUATION_UNKNOWN_SYMBOL` catches only some misreads.** It cannot see a wrong index or a missing superscript, and
+  math that a PDF's text layer encodes unusually can raise false alarms.
 - **Page comments are placed per paragraph.** A paragraph that crosses a page break is marked with the page it starts
   on, so also check the next page for text near the end of a paragraph.
 - **Panels split only when the count matches the caption's `(a)(b)...` letters**, so tightly packed figures stay whole

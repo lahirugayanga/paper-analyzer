@@ -55,6 +55,7 @@ class Equation(BaseModel):
     bbox: BBox | None
     latex: str
     display: bool
+    page: int | None = None  # also set for inline equations, which have no bbox
     image_path: str | None
     compiles: bool | None  # None = not checked
 
@@ -64,6 +65,7 @@ class QAIssue(BaseModel):
     code: str  # e.g. "CAPTION_MISSING", "FIG_NUMBER_GAP"
     message: str
     ref: str | None = None  # figure/table/equation id
+    page_image: str | None = None  # the page to check this against; None if it has no single page
 
 
 class Document(BaseModel):

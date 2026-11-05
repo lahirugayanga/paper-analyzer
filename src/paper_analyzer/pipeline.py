@@ -34,16 +34,15 @@ from paper_analyzer.extract.markdown import (
     add_page_markers,
     fraction_inside,
     normalize,
-    page_image_path,
     rewrite_markdown,
 )
 from paper_analyzer.extract.tables import extract_tables
-from paper_analyzer.models import Caption, Document, Figure, Panel, QAIssue, Table
+from paper_analyzer.models import Caption, Document, Equation, Figure, Panel, QAIssue, Table
 from paper_analyzer.qa import checks
 from paper_analyzer.scanner import is_processed
 from paper_analyzer.utils.debug import Overlay, render_overlays
 from paper_analyzer.utils.hashing import sha256_file
-from paper_analyzer.utils.naming import item_id
+from paper_analyzer.utils.naming import item_id, page_image_path
 
 
 @dataclass
@@ -217,6 +216,7 @@ def _extract_figures(raw: RawResult, doc: pymupdf.Document, out_dir: Path, setti
                     severity="info",
                     code="FIGURE_FILTERED",
                     message=f"Dropped an uncaptioned image on page {candidate.bbox.page + 1}: {reason}",
+                    page_image=page_image_path(candidate.bbox.page),
                 )
             )
             output.dropped_refs.extend(candidate.image_refs)
@@ -282,6 +282,28 @@ def _orphan_captions(blocks: list[RawBlock], figures: list[Figure], tables: list
         if normalize(block.text) not in linked:
             orphans.append(captions_module.caption_from_text_box(TextBox(block.text, block.bbox)))
     return orphans
+
+
+def _text_items(blocks: list[RawBlock], figures: list[Figure], tables: list[Table]) -> list[tuple[str, int, str | None]]:
+    """Extracted text to check for broken characters: (text, page, ref). Captions can come from the PDF's text layer."""
+    items: list[tuple[str, int, str | None]] = [
+        (item.caption.text, item.bbox.page, item.id) for item in [*figures, *tables] if item.caption
+    ]
+    items += [(block.text, block.page, None) for block in blocks if block.type in ("text", "title", "reference") and block.text]
+    return items
+
+
+def _link_page_images(issues: list[QAIssue], figures: list[Figure], tables: list[Table], equations: list[Equation], enabled: bool) -> None:
+    """Point each QA issue at the page to check it against, so readers need no page arithmetic."""
+    if not enabled:
+        for issue in issues:
+            issue.page_image = None
+        return
+    pages = {item.id: item.bbox.page for item in [*figures, *tables]}
+    pages.update({equation.id: equation.page for equation in equations if equation.page is not None})
+    for issue in issues:
+        if issue.page_image is None and issue.ref in pages:
+            issue.page_image = page_image_path(pages[issue.ref])
 
 
 def _overlays(figures: list[Figure], tables: list[Table], blocks: list[RawBlock], equation_ids: dict[int, str]) -> list[Overlay]:
@@ -378,12 +400,16 @@ def _run(pdf: Path, out_dir: Path, name: str, sha256: str, settings: Settings) -
         body = "\n".join(block.text or "" for block in blocks if block.type == "text" and normalize(block.text or "") not in linked_captions)
         issues.extend(checks.unreferenced_issues(figures, tables, body))
         issues.extend(checks.equation_issues(equations))
+        page_words = {number: checks.text_words(page.get_text()) for number, page in enumerate(doc) if not locate.is_scanned_page(page)}
+        issues.extend(checks.equation_symbol_issues(equations, page_words))
+        issues.extend(checks.garbled_text_issues(_text_items(blocks, figures, tables)))
         graphics = [
             number
             for number, page in enumerate(doc)
             if locate.has_unexplained_graphics(page, number, blocks, settings.figures.min_area_pt2)
         ]
         issues.extend(checks.missed_figure_issues(graphics, figures))
+        _link_page_images(issues, figures, tables, equations, settings.pages.save_images)
         lap("qa")
 
         if settings.debug:
