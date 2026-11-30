@@ -161,8 +161,8 @@ pytest -m slow                        # full pipeline on every fixture; about 30
   text, otherwise reading order (`PANEL_ORDER_ASSUMED`).
 - **Vector PDF crops are clipped, not rewritten.** The file still contains the whole source page's content, so it can be
   larger than the figure suggests. Do not share one assuming the rest of the page is gone.
-- **Whole-engine failures are not rescued.** A crash gives `error.json`. The PyMuPDF figure fallback covers pages where
-  the engine missed a figure or returned unusable boxes, but not a run with no engine output at all.
+- **Whole-engine failures are not rescued.** A crash gives `error.json`. The figure fallback, which works from the PDF's
+  own drawings and images, covers pages where the engine missed a figure or returned unusable boxes, but not a run with no engine output at all.
 - **Captions on another page** are linked only for a dedicated caption list with an exact count match, and that is
   always flagged (`CAPTION_LINKED_BY_ORDER`).
 - **`extract-data` reads plots drawn in standard ways.** Unusual tick formats, or many panels sharing labels, can
@@ -172,14 +172,13 @@ pytest -m slow                        # full pipeline on every fixture; about 30
 
 ## Licensing
 
-This project calls two components with different licenses:
-
-- **PyMuPDF is AGPL-3.0** (or a commercial license from Artifex). Fine for personal research; **get it reviewed before
-  any commercial or company use**, or before offering this as a network service. Every PyMuPDF call is in
-  [pdf.py](src/paper_analyzer/pdf.py), so replacing it means changing that one file. The tests still use it to build
-  their sample PDFs.
 - **MinerU 4 is Apache-2.0 with additional terms** ("MinerU Open Source License"), no longer AGPL as in earlier versions:
   a separate license is needed above 100 million monthly users or USD 20 million monthly revenue, and online services
   must credit MinerU. Check the current terms in its package, as they have changed between versions.
+- **PDF access uses permissive licenses.** pypdfium2 (Apache-2.0 or BSD-3-Clause; PDFium is BSD-3-Clause) renders pages
+  and writes vector crops. pdfplumber and pdfminer.six (MIT) read text, vector paths and image positions. All of it is in
+  [pdf.py](src/paper_analyzer/pdf.py).
+- **PyMuPDF (AGPL-3.0) is only a test dependency**, in the `dev` extra: the tests use it to draw their sample PDFs. The
+  tool does not need it to run.
 
-Because of PyMuPDF, this project's `pyproject.toml` declares AGPL-3.0.
+This project's `pyproject.toml` declares AGPL-3.0, chosen when the tool depended on PyMuPDF.

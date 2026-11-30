@@ -7,7 +7,9 @@ requires-python = ">=3.11,<3.14"
 license = { text = "AGPL-3.0-only" }
 dependencies = [
     "mineru==4.1.7",
-    "pymupdf==2.1",
+    "pypdfium2==5.14.0",
+    "pdfplumber==0.11.10",
+    "pdfminer.six==20260107",
     "opencv-python-headless==5.0.0.93",
     "imagehash==4.3.2",
     "pillow==12.3.0",
@@ -21,7 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 analysis = ["anthropic==2.4.0"]
-dev = ["pytest==9.2.0"]
+dev = ["pytest==9.2.0", "pymupdf==2.1"]  # PyMuPDF (AGPL-3.0) only draws the tests' sample PDFs
 
 [project.scripts]
 paper-analyzer = "paper_analyzer.cli:app"

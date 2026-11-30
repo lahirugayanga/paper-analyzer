@@ -135,6 +135,30 @@ def test_log_axis_round_trip(tmp_path):
     assert np.log10(y) == pytest.approx(np.log10(curve(x)), abs=0.02)
 
 
+def test_lowest_y_label_just_above_the_x_labels_stays_in_its_column(tmp_path):
+    # From the vector fixture: small labels, the lowest y label 2.5 pt above the row of x labels.
+    def draw(page):
+        frame = page.new_shape()
+        frame.draw_rect(pymupdf.Rect(100, 100, 400, 300))
+        frame.finish(color=(0, 0, 0))
+        frame.commit()
+        for value, y in ((0.2, 300), (0.4, 233.3), (0.6, 166.7), (0.8, 100)):
+            page.insert_text((88, y + 1.5), f"{value:.1f}", fontsize=4.3)
+        for value in (0, 5, 10):
+            x = 100 + value * 30
+            page.insert_text((x - 1, 304), str(value), fontsize=4.3)
+        shape = page.new_shape()
+        shape.draw_polyline([(110, 280), (200, 220), (390, 120)])
+        shape.finish(color=(0, 0, 1), closePath=False)
+        shape.commit()
+
+    paper = make_paper(tmp_path, draw)
+    calibration = json.loads((extract_plot_data(paper, "fig_0001") / "calibration.json").read_text())
+    [axes] = calibration["axes"]
+    assert [point["value"] for point in axes["x"]["points"]] == [0, 5, 10]
+    assert sorted(point["value"] for point in axes["y"]["points"]) == pytest.approx([0.2, 0.4, 0.6, 0.8])
+
+
 def test_side_by_side_plots_get_their_own_x_labels(tmp_path):
     # From the vector fixture: two plots whose x labels share one row, with different ranges.
     def plot(page, x0, x1, top_value, curve_color, x_values):
@@ -199,6 +223,13 @@ def test_power_labels_with_a_minus_drawn_as_a_path(tmp_path):
     assert y_axis["scale"] == "log"
     assert sorted(point["value"] for point in y_axis["points"]) == pytest.approx([1e-4, 1e-3, 1e-2, 1e-1, 1.0])
     assert not any("decrease" in warning for warning in calibration["warnings"])
+
+
+def test_two_decade_labels_give_a_log_axis():
+    # From the vector fixture: a log axis labelled only 10^-1 and 10^-2, which both scales fit exactly.
+    for positions in ([112.0, 254.0], [112.000001, 254.0], [111.999999, 254.0]):
+        assert fit_axis(positions, [0.1, 0.01]).scale == "log"
+    assert fit_axis([100.0, 200.0], [1.0, 2.0]).scale == "linear"
 
 
 def test_backwards_axes_are_flagged():

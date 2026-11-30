@@ -26,6 +26,7 @@ _ENDPOINT_TOLERANCE_PT = 0.1
 _MARKER_MAX_PT = 9.0
 _BEZIER_STEPS = 8
 _RESIDUAL_WARNING = 0.02  # of the axis range
+_FIT_TIE = 1e-9  # residuals closer than this are equal
 _MINUS_MIN_GAP_PT = 1.5
 _MINUS_CHECK_DPI = 300
 _INK_LEVEL = 128
@@ -225,7 +226,10 @@ def fit_axis(positions: list[float], values: list[float], tick_marks_used: bool 
         log_slope, log_intercept = np.polyfit(x, log_y, 1)
         log_span = float(log_y.max() - log_y.min())
         log_residual = float(np.sqrt(np.mean((log_slope * x + log_intercept - log_y) ** 2))) / log_span
-        if log_residual < residual:
+        # Two labels fit either scale exactly, so rounding noise would decide: labels that are all powers of ten,
+        # like 0.01 and 0.1, mark a log axis.
+        decades = bool(np.allclose(log_y, np.round(log_y)))
+        if log_residual < residual - _FIT_TIE or (decades and log_residual <= residual + _FIT_TIE):
             best = AxisFit("log", float(log_slope), float(log_intercept), log_residual, points, tick_marks_used)
     return best
 
@@ -264,8 +268,10 @@ def find_axes(labels: list[Label], ticks: list[Segment]) -> list[Axes]:
         spread = max(label.y for label in group) - min(label.y for label in group)
         if len(group) >= _MIN_LABELS and spread > 2 * _ROW_TOLERANCE_PT:
             columns.append(group)
+    # A y label can sit within the row tolerance of the x labels below it. It belongs to its column, not the row.
     in_column = {id(label) for group in columns for label in group}
-    rows = [row for row in rows if sum(id(label) in in_column for label in row) <= 1]
+    rows = [[label for label in row if id(label) not in in_column] for row in rows]
+    rows = [row for row in rows if len(row) >= _MIN_LABELS]
 
     axes = []
     columns.sort(key=lambda group: min(label.x for label in group))
