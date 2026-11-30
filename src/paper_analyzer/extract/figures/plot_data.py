@@ -9,10 +9,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-import pymupdf
 
 from paper_analyzer.models import BBox, Figure
-from paper_analyzer.utils.coords import to_rect, unrotated_to_displayed
+from paper_analyzer.pdf import Page, Rect, open_pdf
+from paper_analyzer.utils.coords import to_rect
 
 _NUMBER_RE = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
 _MINUS_SIGNS = str.maketrans({"−": "-", "–": "-", "—": "-", "−": "-"})
@@ -78,7 +78,7 @@ class DrawnPath:
     dashes: str
     filled: bool
     polylines: list[list[tuple[float, float]]] = field(default_factory=list)
-    rect: pymupdf.Rect = field(default_factory=pymupdf.Rect)
+    rect: Rect = field(default_factory=Rect)
 
 
 def parse_label(text: str) -> float | None:
@@ -86,15 +86,13 @@ def parse_label(text: str) -> float | None:
     return float(cleaned) if _NUMBER_RE.match(cleaned) else None
 
 
-def numeric_labels(page: pymupdf.Page, region: pymupdf.Rect) -> list[Label]:
-    """Numbers on the page within region, in displayed coordinates. "10" with a superscript is a power."""
-    spans = []
-    for block in page.get_text("dict")["blocks"]:
-        for line in block.get("lines", []):
-            for span in line["spans"]:
-                box = unrotated_to_displayed(pymupdf.Rect(span["bbox"]), page)
-                if region.intersects(box) and span["text"].strip():
-                    spans.append((span["text"].strip(), box, span["size"]))
+def numeric_labels(page: Page, region: Rect) -> list[Label]:
+    """Numbers on the page within region. "10" with a superscript is a power."""
+    spans = [
+        (span.text.strip(), span.rect, span.size)
+        for span in page.spans()
+        if region.intersects(span.rect) and span.text.strip()
+    ]
     # Find the "10" + superscript pairs first: the superscript may come first in the page's text order.
     exponents: dict[int, int] = {}
     for index, (text, box, size) in enumerate(spans):
@@ -129,16 +127,16 @@ def numeric_labels(page: pymupdf.Page, region: pymupdf.Rect) -> list[Label]:
     return labels
 
 
-def _has_drawn_minus(page: pymupdf.Page, base: pymupdf.Rect, exponent: pymupdf.Rect) -> bool:
+def _has_drawn_minus(page: Page, base: Rect, exponent: Rect) -> bool:
     """Matplotlib's mathtext draws the minus of 10^-4 as a path, so it is missing from the text.
 
     It shows as ink in the gap between the base and the exponent.
     """
-    gap = pymupdf.Rect(base.x1, exponent.y0, exponent.x0, exponent.y1)
+    gap = Rect(base.x1, exponent.y0, exponent.x0, exponent.y1)
     if gap.width < _MINUS_MIN_GAP_PT or gap.height <= 0:
         return False
-    pix = page.get_pixmap(clip=gap, dpi=_MINUS_CHECK_DPI, colorspace=pymupdf.csGRAY, alpha=False)
-    return min(pix.samples, default=255) < _INK_LEVEL
+    image = page.render(_MINUS_CHECK_DPI, clip=gap, gray=True)
+    return min(image.tobytes(), default=255) < _INK_LEVEL
 
 
 def _bezier(p0, p1, p2, p3) -> list[tuple[float, float]]:
@@ -152,16 +150,11 @@ def _bezier(p0, p1, p2, p3) -> list[tuple[float, float]]:
     return points
 
 
-def _paths_in(page: pymupdf.Page, region: pymupdf.Rect) -> list[DrawnPath]:
-    """Drawing paths inside region, displayed coordinates, as polylines."""
-
-    def point(value: pymupdf.Point) -> tuple[float, float]:
-        moved = value * page.rotation_matrix if page.rotation else value
-        return (moved.x, moved.y)
-
+def _paths_in(page: Page, region: Rect) -> list[DrawnPath]:
+    """Drawing paths inside region, as polylines."""
     paths = []
-    for drawing in page.get_drawings():
-        rect = unrotated_to_displayed(pymupdf.Rect(drawing["rect"]), page)
+    for drawing in page.drawings():
+        rect = drawing.rect
         if not region.intersects(rect):
             continue
         polylines: list[list[tuple[float, float]]] = []
@@ -176,22 +169,21 @@ def _paths_in(page: pymupdf.Page, region: pymupdf.Rect) -> list[DrawnPath]:
                     polylines.append(current)
                 current = [start, *rest]
 
-        for item in drawing["items"]:
+        for item in drawing.items:
             kind = item[0]
             if kind == "l":
-                add(point(item[1]), [point(item[2])])
+                add(item[1], [item[2]])
             elif kind == "c":
-                p0, p1, p2, p3 = (point(item[i]) for i in range(1, 5))
+                p0, p1, p2, p3 = item[1:5]
                 add(p0, _bezier(p0, p1, p2, p3))
             elif kind == "re":
-                box = unrotated_to_displayed(pymupdf.Rect(item[1]), page)
+                box = item[1]
                 corners = [(box.x0, box.y0), (box.x1, box.y0), (box.x1, box.y1), (box.x0, box.y1), (box.x0, box.y0)]
                 add(corners[0], corners[1:])
         if current:
             polylines.append(current)
-        filled = drawing.get("fill") is not None and "f" in (drawing.get("type") or "")
-        color = drawing.get("color") or drawing.get("fill")
-        paths.append(DrawnPath(color=tuple(color) if color else None, dashes=drawing.get("dashes") or "", filled=filled, polylines=polylines, rect=rect))
+        color = drawing.stroke or drawing.fill
+        paths.append(DrawnPath(color=tuple(color) if color else None, dashes=drawing.dashes, filled=drawing.filled, polylines=polylines, rect=rect))
     return paths
 
 
@@ -261,7 +253,7 @@ def _calibrate(labels: list[Label], ticks: list[Segment], axis: str) -> AxisFit:
 class Axes:
     x: AxisFit
     y: AxisFit
-    region: pymupdf.Rect
+    region: Rect
 
 
 def find_axes(labels: list[Label], ticks: list[Segment]) -> list[Axes]:
@@ -300,7 +292,7 @@ def find_axes(labels: list[Label], ticks: list[Segment]) -> list[Axes]:
         row_labels = [label for label in row if left - _ROW_TOLERANCE_PT < label.x < right]
         if len(row_labels) < _MIN_LABELS:
             continue
-        region = pymupdf.Rect(left, top, max(label.x for label in row_labels), row_labels[0].y)
+        region = Rect(left, top, max(label.x for label in row_labels), row_labels[0].y)
         axes.append(Axes(_calibrate(row_labels, ticks, "x"), _calibrate(column, ticks, "y"), region))
     return axes
 
@@ -363,12 +355,12 @@ def _stitch(polylines: list[list[tuple[float, float]]]) -> list[list[tuple[float
     return stitched
 
 
-def _collect_series(paths: list[DrawnPath], region: pymupdf.Rect) -> dict[str, list[list[tuple[float, float]]]]:
+def _collect_series(paths: list[DrawnPath], region: Rect) -> dict[str, list[list[tuple[float, float]]]]:
     """Group paths in the plot area by colour and dash. Each value is a list of polylines."""
     area = region + (-1, -1, 1, 1)
     series: dict[str, list[list[tuple[float, float]]]] = {}
     for path in paths:
-        center = (path.rect.tl + path.rect.br) / 2
+        center = path.rect.center
         if not area.contains(center):
             continue
         if _is_marker(path):
@@ -409,7 +401,7 @@ def extract_plot_data(paper_dir: Path, fig_id: str) -> Path:
     if figure.kind in ("raster", "scanned"):
         raise PlotDataError(f"{fig_id} is {figure.kind}: the plot area is rasterized, so there are no paths to extract")
 
-    with pymupdf.open(source) as doc:
+    with open_pdf(source) as doc:
         page = doc[figure.bbox.page]
         bbox: BBox = figure.bbox
         region = to_rect(bbox) + (-_LABEL_MARGIN_PT, -_LABEL_MARGIN_PT, _LABEL_MARGIN_PT, _LABEL_MARGIN_PT)

@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-import pymupdf
 from loguru import logger
 
+from paper_analyzer import pdf as pdf_access
 from paper_analyzer.config import Settings
 from paper_analyzer.engines.base import Engine, EngineError, RawBlock, RawResult
 from paper_analyzer.engines.marker import MarkerEngine
@@ -121,7 +121,7 @@ def _letters_and_fragments(candidate: FigureCandidate, caption: Caption | None) 
 
 
 def _split_panels(
-    page: pymupdf.Page,
+    page: pdf_access.Page,
     candidate: FigureCandidate,
     figure: Figure,
     out_dir: Path,
@@ -159,7 +159,7 @@ def _split_panels(
         figure.panels.append(Panel(letter=letter, bbox=bbox, image_path=image_path, caption_fragment=fragments[letter]))
 
 
-def _extract_figures(raw: RawResult, doc: pymupdf.Document, out_dir: Path, settings: Settings, issues: list[QAIssue]) -> FigureOutput:
+def _extract_figures(raw: RawResult, doc: pdf_access.Document, out_dir: Path, settings: Settings, issues: list[QAIssue]) -> FigureOutput:
     config = settings.figures
     blocks = raw.blocks
     output = FigureOutput()
@@ -230,7 +230,7 @@ def _extract_figures(raw: RawResult, doc: pymupdf.Document, out_dir: Path, setti
         vector_path = None
         if kind in ("vector", "mixed"):
             vector_path = f"figures/{figure_id}.pdf"
-            export_vector(doc, page, candidate.bbox, out_dir / vector_path, config.padding_pt, config.export_svg)
+            export_vector(page, candidate.bbox, out_dir / vector_path, config.padding_pt, config.export_svg)
         figure = Figure(id=figure_id, bbox=candidate.bbox, kind=kind, image_path=image_path, vector_path=vector_path, caption=caption)
         if kind == "unknown":
             issues.append(QAIssue(severity="info", code="FIGURE_KIND_UNKNOWN", message="No image or drawing found inside the figure box", ref=figure_id))
@@ -347,7 +347,7 @@ def _run(pdf: Path, out_dir: Path, name: str, sha256: str, settings: Settings) -
     lap("engine")
 
     issues = [QAIssue(severity="info", code="ENGINE_NOTE", message=note) for note in raw.notes]
-    with pymupdf.open(pdf) as doc:
+    with pdf_access.open_pdf(pdf) as doc:
         page_sizes = [(page.rect.width, page.rect.height) for page in doc]
         boxes = [(block.type, block.bbox) for block in raw.blocks]
         boxes += [("caption", c.bbox) for block in raw.blocks for c in block.captions if c.bbox]
@@ -400,7 +400,7 @@ def _run(pdf: Path, out_dir: Path, name: str, sha256: str, settings: Settings) -
         body = "\n".join(block.text or "" for block in blocks if block.type == "text" and normalize(block.text or "") not in linked_captions)
         issues.extend(checks.unreferenced_issues(figures, tables, body))
         issues.extend(checks.equation_issues(equations))
-        page_words = {number: checks.text_words(page.get_text()) for number, page in enumerate(doc) if not locate.is_scanned_page(page)}
+        page_words = {number: checks.text_words(page.text()) for number, page in enumerate(doc) if not locate.is_scanned_page(page)}
         issues.extend(checks.equation_symbol_issues(equations, page_words))
         issues.extend(checks.garbled_text_issues(_text_items(blocks, figures, tables)))
         graphics = [

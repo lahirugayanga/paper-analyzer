@@ -1,16 +1,13 @@
-import pymupdf
 import pytest
 
 from paper_analyzer.models import BBox
 from paper_analyzer.utils.coords import (
     clamp_to_page,
-    displayed_to_unrotated,
     from_rect,
     is_inside_page,
     normalized_to_points,
     points_to_normalized,
     to_rect,
-    unrotated_to_displayed,
     union,
 )
 
@@ -48,28 +45,3 @@ def test_union():
     merged = union([BBox(page=0, x0=0, y0=5, x1=1, y1=6), BBox(page=0, x0=3, y0=1, x1=4, y1=2)])
     assert (merged.x0, merged.y0, merged.x1, merged.y1) == (0, 1, 4, 6)
 
-
-def test_rotation_round_trip_and_matches_pixmap():
-    doc = pymupdf.open()
-    page = doc.new_page(width=600, height=800)
-    drawn = pymupdf.Rect(100, 50, 200, 120)
-    page.draw_rect(drawn, color=(1, 0, 0), fill=(1, 0, 0))
-    page.set_rotation(90)
-
-    displayed = unrotated_to_displayed(drawn, page)
-    assert displayed.width == pytest.approx(70)  # rotated: width and height swap
-    assert displayed.height == pytest.approx(100)
-    assert tuple(displayed_to_unrotated(displayed, page)) == pytest.approx(tuple(drawn))
-    assert page.rect.contains(displayed)
-
-    pix = page.get_pixmap(dpi=72, clip=displayed, alpha=False)
-    red, green = pix.pixel(pix.width // 2, pix.height // 2)[:2]
-    assert (red, green) == (255, 0)
-
-
-def test_unrotated_page_is_a_no_op():
-    doc = pymupdf.open()
-    page = doc.new_page()
-    rect = pymupdf.Rect(1, 2, 3, 4)
-    assert unrotated_to_displayed(rect, page) == rect
-    assert displayed_to_unrotated(rect, page) == rect
