@@ -170,9 +170,9 @@ def _merge_rects(rects: list[Rect], gap: float) -> list[Rect]:
         out: list[Rect] = []
         for rect in pending:
             grown = rect + (-gap, -gap, gap, gap)
-            for existing in out:
+            for index, existing in enumerate(out):
                 if grown.intersects(existing):
-                    existing |= rect
+                    out[index] = existing | rect
                     changed = True
                     break
             else:

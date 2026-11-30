@@ -2,6 +2,7 @@ import pymupdf
 
 from paper_analyzer.engines.base import RawBlock, RawCaption
 from paper_analyzer.extract.figures.locate import (
+    _merge_rects,
     candidates_from_engine,
     classify_kind,
     expand_to_ink,
@@ -10,7 +11,7 @@ from paper_analyzer.extract.figures.locate import (
     is_scanned_page,
 )
 from paper_analyzer.models import BBox
-from paper_analyzer.pdf import open_pdf
+from paper_analyzer.pdf import Rect, open_pdf
 
 
 def bbox(x0, y0, x1, y1, page=0):
@@ -156,6 +157,31 @@ def test_fallback_ignores_boxed_text():
     text = RawBlock(type="text", page=0, bbox=bbox(95, 95, 305, 305), text="theorem")
     assert fallback_candidates(_reopen(doc), 0, [text], [], 2500) == []
     doc.close()
+
+
+def test_fallback_merges_nearby_drawing_groups_into_one_figure():
+    # A plot and its legend drawn 6 pt apart: separate drawing clusters, but one figure.
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    plot = page.new_shape()
+    for i in range(10):
+        plot.draw_line((100, 100 + i * 20), (300, 100 + i * 20))
+    plot.draw_rect(pymupdf.Rect(100, 100, 300, 300))
+    plot.finish(color=(0, 0, 0))
+    plot.commit()
+    page.draw_rect(pymupdf.Rect(306, 100, 360, 140), color=(0, 0, 0))  # the legend
+    page = _reopen(doc)
+    assert len(graphic_rects(page)) == 2  # the merge, not the clustering, has to join them
+
+    [found] = fallback_candidates(page, 0, [], [], 2500)
+    assert (found.bbox.x0, found.bbox.y0) == (100, 100)
+    assert (found.bbox.x1, found.bbox.y1) == (360, 300)
+    doc.close()
+
+
+def test_merge_rects_joins_chains_and_keeps_far_rects_apart():
+    rects = [Rect(0, 0, 10, 10), Rect(15, 0, 30, 10), Rect(35, 0, 50, 10), Rect(200, 200, 210, 210)]
+    assert _merge_rects(rects, 10) == [Rect(0, 0, 50, 10), Rect(200, 200, 210, 210)]
 
 
 def test_rules_and_fraction_bars_are_not_graphics():
