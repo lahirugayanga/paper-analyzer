@@ -75,7 +75,7 @@ def get_engine(settings: Settings) -> Engine:
 
 def _tool_versions() -> dict[str, str | bool | None]:
     versions: dict[str, str | bool | None] = {}
-    for package in ("mineru", "pymupdf", "opencv-python-headless", "torch"):
+    for package in ("mineru", "pypdfium2", "pdfplumber", "pdfminer.six", "opencv-python-headless", "torch"):
         try:
             versions[package] = importlib.metadata.version(package)
         except importlib.metadata.PackageNotFoundError:
@@ -230,7 +230,7 @@ def _extract_figures(raw: RawResult, doc: pdf_access.Document, out_dir: Path, se
         vector_path = None
         if kind in ("vector", "mixed"):
             vector_path = f"figures/{figure_id}.pdf"
-            export_vector(page, candidate.bbox, out_dir / vector_path, config.padding_pt, config.export_svg)
+            export_vector(page, candidate.bbox, out_dir / vector_path, config.padding_pt)
         figure = Figure(id=figure_id, bbox=candidate.bbox, kind=kind, image_path=image_path, vector_path=vector_path, caption=caption)
         if kind == "unknown":
             issues.append(QAIssue(severity="info", code="FIGURE_KIND_UNKNOWN", message="No image or drawing found inside the figure box", ref=figure_id))

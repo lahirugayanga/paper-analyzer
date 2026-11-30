@@ -61,9 +61,8 @@ recorded in `metadata.json` (`device`) and in the QA report (`ENGINE_NOTE`).
 - Page sizes in points are in `extensions.docvortex_layout.pages[].{page_idx, width_pt, height_pt}`. They matched
   PyMuPDF's `page.rect` on every fixture.
 - To convert: multiply by the page size (`utils/coords.py`). Checked by eye with overlays on every fixture.
-- **Rotated pages**: sizes and boxes refer to the page as displayed, like `page.rect`. PyMuPDF's `get_text`,
-  `get_drawings`, `cluster_drawings`, `get_image_info` and `show_pdf_page(clip=)` use unrotated coordinates instead.
-  `utils/coords.py` converts between them.
+- **Rotated pages**: sizes and boxes refer to the page as displayed, like `page.rect`. `paper_analyzer.pdf` gives
+  every coordinate that way too, so no conversion is needed.
 
 ## `middle_json.json`
 

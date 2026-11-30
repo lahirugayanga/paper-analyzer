@@ -12,7 +12,6 @@ figures:
   min_area_pt2: 2500
   repeat_hash_pages: 3
   split_panels: true
-  export_svg: false
 equations:
   crop_display: true
   check_latex: true

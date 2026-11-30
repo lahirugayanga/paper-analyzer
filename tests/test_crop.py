@@ -54,9 +54,3 @@ def test_raster_and_vector_crops_find_the_figure_on_rotated_pages(tmp_path, rota
         # The whole crop is the figure, so a corner is red too: the clip landed in the right place.
         assert pix.pixel(2, 2) == RED
 
-
-def test_vector_export_can_also_write_svg(tmp_path):
-    page, _ = red_page()
-    path = tmp_path / "fig.pdf"
-    export_vector(page, BBox(page=0, x0=100, y0=50, x1=200, y1=120), path, padding=4, svg=True)
-    assert path.with_suffix(".svg").read_text().lstrip().startswith("<")

@@ -26,7 +26,6 @@ class FiguresConfig(_Section):
     min_area_pt2: float = 2500
     repeat_hash_pages: int = 3
     split_panels: bool = True
-    export_svg: bool = False
 
 
 class EquationsConfig(_Section):

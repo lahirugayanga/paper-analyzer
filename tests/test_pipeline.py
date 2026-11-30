@@ -105,7 +105,7 @@ def test_writes_the_documented_layout(run):
     metadata = json.loads((out / "metadata.json").read_text())
     assert metadata["pages"] == 1
     assert metadata["engine"] == "fake"
-    assert "pymupdf" in metadata["tool_versions"]
+    assert {"pypdfium2", "pdfplumber"} <= set(metadata["tool_versions"])
     assert metadata["timings_seconds"]["total"] >= 0
 
     document = result.document
