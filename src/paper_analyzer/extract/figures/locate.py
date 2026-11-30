@@ -1,4 +1,4 @@
-"""Locate figures: engine blocks first, PyMuPDF drawings and images where the engine found nothing."""
+"""Locate figures: engine blocks first, the PDF's own drawings and images where the engine found nothing."""
 
 from __future__ import annotations
 
@@ -7,18 +7,12 @@ from typing import Literal
 
 import cv2
 import numpy as np
-import pymupdf
 
 from paper_analyzer.engines.base import RawBlock, RawCaption
 from paper_analyzer.extract.figures.captions import TextBox, is_panel_label
 from paper_analyzer.models import BBox
-from paper_analyzer.utils.coords import (
-    displayed_to_unrotated,
-    from_rect,
-    to_rect,
-    unrotated_to_displayed,
-    union,
-)
+from paper_analyzer.pdf import Page, Rect
+from paper_analyzer.utils.coords import from_rect, to_rect, union
 
 _SIBLING_GAP_PT = 36.0  # MinerU splits multi-panel figures into sibling blocks closer than this
 _LABEL_REACH_PT = 30.0  # a panel label further than this from its block is not part of the crop
@@ -45,27 +39,24 @@ class FigureCandidate:
     source: Literal["engine", "fallback"] = "engine"
 
 
-def is_scanned_page(page: pymupdf.Page) -> bool:
+def is_scanned_page(page: Page) -> bool:
     """No text layer, or one image covering the page (scans with a hidden OCR layer)."""
-    unrotated_page = displayed_to_unrotated(page.rect, page)
-    covering = any(
-        abs(pymupdf.Rect(info["bbox"]) & unrotated_page) >= _SCANNED_IMAGE_COVERAGE * abs(page.rect)
-        for info in page.get_image_info()
-    )
+    page_rect = page.rect
+    covering = any(abs(image & page_rect) >= _SCANNED_IMAGE_COVERAGE * abs(page_rect) for image in page.image_rects())
     if covering:
         return True
-    has_text = len(page.get_text().strip()) >= _MIN_TEXT_CHARS
-    return not has_text and bool(page.get_images())
+    has_text = len(page.text().strip()) >= _MIN_TEXT_CHARS
+    return not has_text and page.has_images()
 
 
-def expand_to_ink(page: pymupdf.Page, bbox: BBox, avoid: list[BBox]) -> BBox:
+def expand_to_ink(page: Page, bbox: BBox, avoid: list[BBox]) -> BBox:
     """Grow bbox over nearby marks, for scans: an axis title has no text span to find.
 
     Marks are skipped if they are text the engine read (avoid), tiny (scanner specks) or touch the
     page edge (scanner shadows).
     """
-    pix = page.get_pixmap(dpi=72, colorspace=pymupdf.csGRAY, alpha=False)
-    gray = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width)
+    image = page.render(72, gray=True)
+    gray = np.asarray(image)
     mask = (gray < _INK_LEVEL).astype(np.uint8)
     for box in avoid:
         # With a margin: a leftover edge of a text block would otherwise count as a mark.
@@ -76,11 +67,11 @@ def expand_to_ink(page: pymupdf.Page, bbox: BBox, avoid: list[BBox]) -> BBox:
     count, _, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
 
     rect = to_rect(bbox)
-    result = pymupdf.Rect(rect)
+    result = Rect(rect)
     for label in range(1, count):
         x, y, width, height, area = stats[label]
-        mark = pymupdf.Rect(int(x), int(y), int(x + width), int(y + height))
-        touches_edge = mark.x0 <= 1 or mark.y0 <= 1 or mark.x1 >= pix.width - 1 or mark.y1 >= pix.height - 1
+        mark = Rect(int(x), int(y), int(x + width), int(y + height))
+        touches_edge = mark.x0 <= 1 or mark.y0 <= 1 or mark.x1 >= image.width - 1 or mark.y1 >= image.height - 1
         if touches_edge or area < _INK_MIN_AREA_PT2 or rect.contains(mark):
             continue
         dx = max(rect.x0 - mark.x1, mark.x0 - rect.x1, 0.0)
@@ -170,18 +161,18 @@ def candidates_from_engine(blocks: list[RawBlock]) -> list[FigureCandidate]:
     return result
 
 
-def _merge_rects(rects: list[pymupdf.Rect], gap: float) -> list[pymupdf.Rect]:
+def _merge_rects(rects: list[Rect], gap: float) -> list[Rect]:
     """Merge rects that overlap or come within gap of each other."""
-    pending = [pymupdf.Rect(rect) for rect in rects]
+    pending = [Rect(rect) for rect in rects]
     changed = True
     while changed:
         changed = False
-        out: list[pymupdf.Rect] = []
+        out: list[Rect] = []
         for rect in pending:
             grown = rect + (-gap, -gap, gap, gap)
-            for existing in out:
+            for index, existing in enumerate(out):
                 if grown.intersects(existing):
-                    existing |= rect
+                    out[index] = existing | rect
                     changed = True
                     break
             else:
@@ -190,43 +181,40 @@ def _merge_rects(rects: list[pymupdf.Rect], gap: float) -> list[pymupdf.Rect]:
     return pending
 
 
-def _is_thin(rect: pymupdf.Rect) -> bool:
+def _is_thin(rect: Rect) -> bool:
     return rect.width < _THIN_PT or rect.height < _THIN_PT
 
 
-def graphic_rects(page: pymupdf.Page) -> list[pymupdf.Rect]:
-    """Drawing clusters and embedded images, displayed coordinates, without rules and hairlines."""
-    rects = [pymupdf.Rect(cluster) for cluster in page.cluster_drawings()]
-    rects += [pymupdf.Rect(info["bbox"]) for info in page.get_image_info()]
-    displayed = [unrotated_to_displayed(rect, page) & page.rect for rect in rects]
-    return [rect for rect in displayed if not rect.is_empty and not _is_thin(rect)]
+def graphic_rects(page: Page) -> list[Rect]:
+    """Drawing clusters and embedded images, without rules and hairlines."""
+    page_rect = page.rect
+    clipped = [rect & page_rect for rect in page.drawing_clusters() + page.image_rects()]
+    return [rect for rect in clipped if not rect.is_empty and not _is_thin(rect)]
 
 
-def _covered_fraction(rect: pymupdf.Rect, boxes: list[pymupdf.Rect]) -> float:
+def _covered_fraction(rect: Rect, boxes: list[Rect]) -> float:
     area = abs(rect)
     if area == 0:
         return 1.0
     return min(1.0, sum(abs(rect & box) for box in boxes) / area)
 
 
-def _expand_to_text(page: pymupdf.Page, rect: pymupdf.Rect, avoid: list[pymupdf.Rect]) -> pymupdf.Rect:
+def _expand_to_text(page: Page, rect: Rect, avoid: list[Rect]) -> Rect:
     """Pull in text lines just outside rect: tick labels, axis titles, legends."""
-    result = pymupdf.Rect(rect)
+    result = Rect(rect)
     reach = rect + (-_TEXT_REACH_PT, -_TEXT_REACH_PT, _TEXT_REACH_PT, _TEXT_REACH_PT)
-    for block in page.get_text("dict")["blocks"]:
-        for line in block.get("lines", []):
-            box = unrotated_to_displayed(pymupdf.Rect(line["bbox"]), page)
-            if not box.intersects(reach) or box.width > rect.width:
-                continue
-            center = (box.tl + box.br) / 2
-            if any(other.contains(center) for other in avoid):
-                continue
-            result |= box
+    for box in page.text_lines():
+        if not box.intersects(reach) or box.width > rect.width:
+            continue
+        center = box.center
+        if any(other.contains(center) for other in avoid):
+            continue
+        result |= box
     return result
 
 
 def fallback_candidates(
-    page: pymupdf.Page,
+    page: Page,
     number: int,
     blocks: list[RawBlock],
     known: list[FigureCandidate],
@@ -257,7 +245,7 @@ def fallback_candidates(
     return result
 
 
-def has_unexplained_graphics(page: pymupdf.Page, number: int, blocks: list[RawBlock], min_area: float) -> bool:
+def has_unexplained_graphics(page: Page, number: int, blocks: list[RawBlock], min_area: float) -> bool:
     """True if the page has a graphic that no table, equation or text block accounts for."""
     if is_scanned_page(page):
         return False  # the only graphic is the page itself
@@ -268,22 +256,17 @@ def has_unexplained_graphics(page: pymupdf.Page, number: int, blocks: list[RawBl
     )
 
 
-def page_text_boxes(page: pymupdf.Page, number: int) -> list[TextBox]:
-    """The page's text blocks, displayed coordinates."""
-    boxes = []
-    for x0, y0, x1, y1, text, _, block_type in page.get_text("blocks"):
-        if block_type == 0 and text.strip():
-            rect = unrotated_to_displayed(pymupdf.Rect(x0, y0, x1, y1), page)
-            boxes.append(TextBox(text=text, bbox=from_rect(rect, number)))
-    return boxes
+def page_text_boxes(page: Page, number: int) -> list[TextBox]:
+    """The page's text blocks."""
+    return [TextBox(text=item.text, bbox=from_rect(item.rect, number)) for item in page.text_blocks() if item.text.strip()]
 
 
-def classify_kind(page: pymupdf.Page, bbox: BBox, scanned: bool) -> Literal["raster", "vector", "mixed", "scanned", "unknown"]:
+def classify_kind(page: Page, bbox: BBox, scanned: bool) -> Literal["raster", "vector", "mixed", "scanned", "unknown"]:
     if scanned:
         return "scanned"
     rect = to_rect(bbox)
-    images = [unrotated_to_displayed(pymupdf.Rect(info["bbox"]), page) for info in page.get_image_info()]
-    drawings = [unrotated_to_displayed(pymupdf.Rect(item["rect"]), page) for item in page.get_drawings()]
+    images = page.image_rects()
+    drawings = page.drawing_rects()
     has_image = any(not (rect & image).is_empty for image in images)
     has_drawing = any(not (rect & drawing).is_empty for drawing in drawings)
     if has_image and has_drawing:

@@ -5,19 +5,19 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-import pymupdf
 
 from paper_analyzer.config import FiguresConfig
 from paper_analyzer.engines.base import RawBlock
 from paper_analyzer.extract.figures.captions import TextBox, caption_from_engine, caption_from_text_box, nearest_caption
 from paper_analyzer.extract.figures.crop import crop_png
 from paper_analyzer.models import Table
+from paper_analyzer.pdf import Document
 from paper_analyzer.utils.naming import item_id
 
 
 def extract_tables(
     blocks: list[RawBlock],
-    doc: pymupdf.Document,
+    doc: Document,
     out_dir: Path,
     config: FiguresConfig,
     text_boxes: Sequence[TextBox],

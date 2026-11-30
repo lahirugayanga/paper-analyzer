@@ -4,6 +4,7 @@ from PIL import Image, ImageDraw
 from paper_analyzer.extract.figures.locate import FigureCandidate
 from paper_analyzer.extract.figures.panels import components_by_gap, reading_order, split_panels
 from paper_analyzer.models import BBox
+from paper_analyzer.pdf import open_pdf
 
 
 def bbox(x0, y0, x1, y1):
@@ -26,6 +27,11 @@ def test_reading_order_rows_then_columns():
     assert ordered == [top_left, top_right, bottom_left, bottom_right]
 
 
+def _reopen(doc):
+    """The first page, opened through paper_analyzer.pdf once the test has drawn on it."""
+    return open_pdf(doc.tobytes())[0]
+
+
 def _two_panel_page():
     doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
@@ -41,7 +47,7 @@ def _two_panel_page():
 def test_split_vector_panels_when_count_matches():
     doc, page = _two_panel_page()
     candidate = FigureCandidate(bbox=bbox(90, 90, 460, 210))
-    split = split_panels(page, candidate, "vector", ["a", "b"])
+    split = split_panels(_reopen(doc), candidate, "vector", ["a", "b"])
     assert split is not None
     assert split.assumed_order  # no labels on the page: letters come from reading order
     assert split.boxes["a"].x1 < split.boxes["b"].x0
@@ -53,7 +59,7 @@ def test_labels_on_the_page_decide_the_letters():
     page.insert_text((360, 95), "(a)", fontsize=9)
     page.insert_text((160, 95), "(b)", fontsize=9)
     candidate = FigureCandidate(bbox=bbox(90, 80, 460, 210))
-    split = split_panels(page, candidate, "vector", ["a", "b"])
+    split = split_panels(_reopen(doc), candidate, "vector", ["a", "b"])
     assert split is not None
     assert not split.assumed_order
     assert split.boxes["a"].x0 > split.boxes["b"].x0  # (a) is the right-hand panel here
@@ -63,8 +69,8 @@ def test_labels_on_the_page_decide_the_letters():
 def test_no_split_when_count_does_not_match():
     doc, page = _two_panel_page()
     candidate = FigureCandidate(bbox=bbox(90, 90, 460, 210))
-    assert split_panels(page, candidate, "vector", ["a", "b", "c", "d", "e"]) is None
-    assert split_panels(page, candidate, "vector", ["a"]) is None
+    assert split_panels(_reopen(doc), candidate, "vector", ["a", "b", "c", "d", "e"]) is None
+    assert split_panels(_reopen(doc), candidate, "vector", ["a"]) is None
     doc.close()
 
 
@@ -72,7 +78,7 @@ def test_engine_members_are_used_when_count_matches():
     doc, page = _two_panel_page()
     left, right = bbox(95, 95, 255, 205), bbox(295, 95, 455, 205)
     candidate = FigureCandidate(bbox=bbox(90, 90, 460, 210), members=[left, right])
-    split = split_panels(page, candidate, "mixed", ["a", "b"])
+    split = split_panels(_reopen(doc), candidate, "mixed", ["a", "b"])
     assert split is not None
     assert split.boxes["a"] == left
     assert split.boxes["b"] == right

@@ -7,14 +7,14 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
-import pymupdf
 from PIL import Image
 
 from paper_analyzer.extract.figures.captions import panel_letter
 from paper_analyzer.extract.figures.crop import render
 from paper_analyzer.extract.figures.locate import FigureCandidate
 from paper_analyzer.models import BBox
-from paper_analyzer.utils.coords import from_rect, to_rect, unrotated_to_displayed
+from paper_analyzer.pdf import Page
+from paper_analyzer.utils.coords import from_rect, to_rect
 
 _DETECT_DPI = 100
 _INK_THRESHOLD = 245
@@ -69,7 +69,7 @@ def components_by_gap(image: Image.Image, gap_px: int) -> list[tuple[int, int, i
     return _absorb_fragments(boxes)
 
 
-def _boxes_from_raster(page: pymupdf.Page, figure_bbox: BBox, count: int) -> list[BBox] | None:
+def _boxes_from_raster(page: Page, figure_bbox: BBox, count: int) -> list[BBox] | None:
     image = render(page, figure_bbox, _DETECT_DPI)
     scale = 72 / _DETECT_DPI
     for gap_pt in _GAP_KERNELS_PT:
@@ -88,13 +88,10 @@ def _boxes_from_raster(page: pymupdf.Page, figure_bbox: BBox, count: int) -> lis
     return None
 
 
-def _boxes_from_drawings(page: pymupdf.Page, figure_bbox: BBox, count: int) -> list[BBox] | None:
+def _boxes_from_drawings(page: Page, figure_bbox: BBox, count: int) -> list[BBox] | None:
     clip = to_rect(figure_bbox)
-    if page.rotation:
-        clip = pymupdf.Rect(clip * page.derotation_matrix)
     for tolerance in _VECTOR_TOLERANCES_PT:
-        clusters = page.cluster_drawings(clip=clip, x_tolerance=tolerance, y_tolerance=tolerance)
-        rects = [unrotated_to_displayed(pymupdf.Rect(rect), page) for rect in clusters]
+        rects = page.drawing_clusters(clip=clip, tolerance=tolerance)
         rects = [rect for rect in rects if rect.width > 10 and rect.height > 10]
         if len(rects) == count:
             return [from_rect(rect, figure_bbox.page) for rect in rects]
@@ -114,15 +111,15 @@ def reading_order(boxes: Sequence[BBox]) -> list[BBox]:
     return ordered
 
 
-def _page_panel_labels(page: pymupdf.Page, bbox: BBox) -> dict[str, BBox]:
+def _page_panel_labels(page: Page, bbox: BBox) -> dict[str, BBox]:
     """Text labels "(a)", "(b)" on the page inside or just around the figure."""
     rect = to_rect(bbox) + (-_LABEL_REACH_PT, -_LABEL_REACH_PT, _LABEL_REACH_PT, _LABEL_REACH_PT)
     labels: dict[str, BBox] = {}
-    for x0, y0, x1, y1, word, *_ in page.get_text("words"):
+    for item in page.words():
+        word = item.text
         if len(word) == 3 and word[0] == "(" and word[2] == ")" and word[1].isalpha():
-            box = unrotated_to_displayed(pymupdf.Rect(x0, y0, x1, y1), page)
-            if rect.contains(box):
-                labels.setdefault(word[1].lower(), from_rect(box, bbox.page))
+            if rect.contains(item.rect):
+                labels.setdefault(word[1].lower(), from_rect(item.rect, bbox.page))
     return labels
 
 
@@ -146,7 +143,7 @@ def _assign_letters(
     return dict(zip(letters, reading_order(boxes))), True
 
 
-def split_panels(page: pymupdf.Page, candidate: FigureCandidate, kind: str, letters: list[str]) -> PanelSplit | None:
+def split_panels(page: Page, candidate: FigureCandidate, kind: str, letters: list[str]) -> PanelSplit | None:
     """Find one box per letter. None if no method gives a matching count."""
     count = len(letters)
     if count < 2:

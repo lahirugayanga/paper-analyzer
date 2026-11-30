@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-import pymupdf
-from PIL import Image, ImageDraw
+from PIL import ImageDraw
 
 from paper_analyzer.models import BBox
+from paper_analyzer.pdf import open_pdf
 
 COLORS = {
     "figure": (220, 30, 30),
@@ -32,10 +32,9 @@ def render_overlays(pdf: Path, overlays: list[Overlay], out_dir: Path, dpi: int 
     """Write pages/page_XXX.png for every page, with each overlay drawn and labelled."""
     out_dir.mkdir(parents=True, exist_ok=True)
     scale = dpi / 72
-    with pymupdf.open(pdf) as doc:
+    with open_pdf(pdf) as doc:
         for number, page in enumerate(doc):
-            pix = page.get_pixmap(dpi=dpi, alpha=False)
-            image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            image = page.render(dpi)
             draw = ImageDraw.Draw(image)
             for item in overlays:
                 if item.bbox.page != number:

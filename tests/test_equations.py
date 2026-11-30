@@ -7,6 +7,7 @@ from paper_analyzer.config import EquationsConfig
 from paper_analyzer.engines.base import RawBlock
 from paper_analyzer.extract.equations import _results_from_log, check_latex, collect_equations
 from paper_analyzer.models import BBox, Equation
+from paper_analyzer.pdf import open_pdf
 
 
 def display(index, latex):
@@ -20,7 +21,7 @@ def test_collects_display_with_crops_and_inline_without(tmp_path):
         RawBlock(type="text", page=0, bbox=BBox(page=0, x0=0, y0=0, x1=1, y1=1), text="$a$", inline_latex=["a", "b"]),
         RawBlock(type="equation", page=0, bbox=BBox(page=0, x0=50, y0=50, x1=200, y1=90), latex="E=mc^2"),
     ]
-    equations = collect_equations(blocks, doc, tmp_path, EquationsConfig())
+    equations = collect_equations(blocks, open_pdf(doc.tobytes()), tmp_path, EquationsConfig())
     assert [(e.id, e.display, e.latex) for e in equations] == [
         ("eq_0001", False, "a"),
         ("eq_0002", False, "b"),
@@ -35,7 +36,7 @@ def test_crops_can_be_disabled(tmp_path):
     doc = pymupdf.open()
     doc.new_page()
     block = RawBlock(type="equation", page=0, bbox=BBox(page=0, x0=50, y0=50, x1=200, y1=90), latex="x")
-    [equation] = collect_equations([block], doc, tmp_path, EquationsConfig(crop_display=False))
+    [equation] = collect_equations([block], open_pdf(doc.tobytes()), tmp_path, EquationsConfig(crop_display=False))
     assert equation.image_path is None
     assert not (tmp_path / "equations").exists()
 

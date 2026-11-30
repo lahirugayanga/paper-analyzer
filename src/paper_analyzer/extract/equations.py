@@ -9,13 +9,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import pymupdf
 from loguru import logger
 
 from paper_analyzer.config import EquationsConfig
 from paper_analyzer.engines.base import RawBlock
 from paper_analyzer.extract.figures.crop import crop_png
 from paper_analyzer.models import Equation
+from paper_analyzer.pdf import Document
 from paper_analyzer.utils.naming import item_id
 
 _CROP_DPI = 300
@@ -31,7 +31,7 @@ _OWN_MATH_ENV = re.compile(r"^\s*\\begin\{(align|gather|multline|flalign|equatio
 
 
 def collect_equations(
-    blocks: list[RawBlock], doc: pymupdf.Document, out_dir: Path, config: EquationsConfig, prefix: str = "equations"
+    blocks: list[RawBlock], doc: Document, out_dir: Path, config: EquationsConfig, prefix: str = "equations"
 ) -> list[Equation]:
     """Display equations (with crops) and inline equations, in reading order."""
     equations: list[Equation] = []
